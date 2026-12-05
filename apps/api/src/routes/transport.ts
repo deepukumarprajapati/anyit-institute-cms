@@ -511,6 +511,88 @@ transportRouter.get(
   })
 );
 
+async function assertDutySlotUnique(
+  req: Parameters<typeof instituteFilter>[0],
+  opts: {
+    dateFrom: string;
+    vehicleId: string;
+    time?: string;
+    route: string;
+    driverId?: string | null;
+    conductorId?: string | null;
+    excludeId?: string;
+  }
+) {
+  const base = { ...instituteFilter(req) };
+  const exclude = opts.excludeId ? { _id: { $ne: opts.excludeId } } : {};
+  const timeFilter = opts.time
+    ? { time: opts.time }
+    : { $or: [{ time: null }, { time: '' }, { time: { $exists: false } }] };
+  const slotLabel = opts.time || 'this time';
+
+  // Same vehicle + date + time cannot be duplicated with another route/entry
+  const sameVehicle = await TransportDuty.findOne({
+    ...base,
+    ...exclude,
+    dateFrom: opts.dateFrom,
+    vehicleId: opts.vehicleId,
+    ...timeFilter,
+  }).populate('vehicleId', 'number');
+  if (sameVehicle) {
+    throw new AppError(
+      409,
+      'DUTY_SLOT_TAKEN',
+      `This vehicle already has a duty at ${slotLabel} on ${opts.dateFrom} (route: ${sameVehicle.route}).`
+    );
+  }
+
+  if (opts.driverId) {
+    const sameDriver = await TransportDuty.findOne({
+      ...base,
+      ...exclude,
+      dateFrom: opts.dateFrom,
+      driverId: opts.driverId,
+      ...timeFilter,
+    })
+      .populate('vehicleId', 'number')
+      .populate('driverId', 'name');
+    if (sameDriver) {
+      const bus = (sameDriver.vehicleId as { number?: string } | null)?.number || 'another bus';
+      const name = (sameDriver.driverId as { name?: string } | null)?.name || 'This driver';
+      throw new AppError(
+        409,
+        'DUTY_DRIVER_BUSY',
+        `${name} is already assigned to ${bus} at ${slotLabel} on ${opts.dateFrom}.`
+      );
+    }
+  }
+
+  if (opts.conductorId) {
+    const sameConductor = await TransportDuty.findOne({
+      ...base,
+      ...exclude,
+      dateFrom: opts.dateFrom,
+      conductorId: opts.conductorId,
+      ...timeFilter,
+    })
+      .populate('vehicleId', 'number')
+      .populate('conductorId', 'name');
+    if (sameConductor) {
+      const bus = (sameConductor.vehicleId as { number?: string } | null)?.number || 'another bus';
+      const name = (sameConductor.conductorId as { name?: string } | null)?.name || 'This conductor';
+      throw new AppError(
+        409,
+        'DUTY_CONDUCTOR_BUSY',
+        `${name} is already assigned to ${bus} at ${slotLabel} on ${opts.dateFrom}.`
+      );
+    }
+  }
+
+  if (opts.driverId && opts.conductorId && opts.driverId === opts.conductorId) {
+    throw new AppError(400, 'VALIDATION', 'Driver and conductor must be different people.');
+  }
+}
+
 transportRouter.post(
   '/duties',
   requirePermission('transport.manage'),
@@ -520,6 +602,14 @@ transportRouter.post(
     if (body.dateTo && body.dateTo < body.dateFrom) {
       throw new AppError(400, 'VALIDATION', 'End date cannot be before start date');
     }
+    await assertDutySlotUnique(req, {
+      dateFrom: body.dateFrom,
+      vehicleId: body.vehicleId,
+      time: body.time,
+      route: body.route,
+      driverId: body.driverId,
+      conductorId: body.conductorId,
+    });
     const item = await TransportDuty.create({
       ...dutyFields(body),
       instituteId: req.user!.instituteId,
@@ -544,6 +634,26 @@ transportRouter.patch(
     if (dateTo && dateFrom && dateTo < dateFrom) {
       throw new AppError(400, 'VALIDATION', 'End date cannot be before start date');
     }
+    const nextVehicleId = body.vehicleId || String(existing.vehicleId);
+    const nextRoute = body.route ? body.route.trim() : existing.route;
+    const nextTime = body.time !== undefined ? body.time || undefined : existing.time;
+    const nextDriverId =
+      body.driverId !== undefined ? body.driverId : existing.driverId ? String(existing.driverId) : null;
+    const nextConductorId =
+      body.conductorId !== undefined
+        ? body.conductorId
+        : existing.conductorId
+          ? String(existing.conductorId)
+          : null;
+    await assertDutySlotUnique(req, {
+      dateFrom,
+      vehicleId: nextVehicleId,
+      time: nextTime,
+      route: nextRoute,
+      driverId: nextDriverId,
+      conductorId: nextConductorId,
+      excludeId: String(existing._id),
+    });
     const next = {
       ...(body.dateFrom ? { dateFrom: body.dateFrom } : {}),
       ...(body.dateTo !== undefined ? { dateTo: body.dateTo || undefined } : {}),

@@ -124,12 +124,110 @@
 
       <a-tab-pane key="duties" tab="Duty roster">
         <div class="tab-toolbar">
-          <p class="muted">Dated record of which bus ran which route. Use Relief when a driver or conductor takes leave and someone else covers.</p>
-          <a-button v-if="auth.can('transport.manage')" type="primary" @click="openDutyCreate">
+          <div>
+            <p class="muted" style="margin: 0">
+              Pick a date, then save each bus/van for that day. A vehicle, driver, or conductor can only be used once in the same time slot.
+            </p>
+            <p v-if="dutyBoardDate" class="duty-date-banner">
+              Assigning duties for <strong>{{ dutyBoardDate }}</strong>
+              <a-button type="link" size="small" @click="clearDutyBoard">Clear</a-button>
+            </p>
+          </div>
+          <a-button v-if="auth.can('transport.manage')" type="primary" @click="openDutyDatePicker">
             Add duty
           </a-button>
         </div>
-        <a-table :columns="dutyColumns" :data-source="duties" row-key="_id">
+
+        <template v-if="dutyBoardDate && auth.can('transport.manage')">
+          <h3 class="duty-section-title">Pending for {{ dutyBoardDate }}</h3>
+          <a-empty
+            v-if="!pendingDutyRows.length"
+            description="All vehicle trips for this date are already saved below."
+          />
+          <div v-else class="pending-list">
+            <div v-for="row in pendingDutyRows" :key="row.key" class="pending-card">
+              <div class="pending-head">
+                <div class="plate">{{ row.vehicleNumber }}</div>
+                <div class="slot muted">
+                  {{ row.time || 'No time' }}
+                  <span v-if="row.route"> · {{ row.route }}</span>
+                </div>
+              </div>
+              <a-row :gutter="12">
+                <a-col :xs="24" :md="8">
+                  <div class="field-label">Driver</div>
+                  <a-select
+                    v-model:value="row.driverId"
+                    allow-clear
+                    show-search
+                    option-filter-prop="label"
+                    style="width: 100%"
+                    :status="row.errors.driver ? 'error' : undefined"
+                    :options="driverOptions"
+                    placeholder="Select driver"
+                    @change="onPendingCrewChange(row)"
+                  />
+                  <div v-if="row.errors.driver" class="field-error">{{ row.errors.driver }}</div>
+                </a-col>
+                <a-col :xs="24" :md="8">
+                  <div class="field-label">Conductor</div>
+                  <a-select
+                    v-model:value="row.conductorId"
+                    allow-clear
+                    show-search
+                    option-filter-prop="label"
+                    style="width: 100%"
+                    :status="row.errors.conductor ? 'error' : undefined"
+                    :options="conductorOptions"
+                    placeholder="Select conductor"
+                    @change="onPendingCrewChange(row)"
+                  />
+                  <div v-if="row.errors.conductor" class="field-error">{{ row.errors.conductor }}</div>
+                </a-col>
+                <a-col :xs="24" :md="8">
+                  <div class="field-label">Message</div>
+                  <a-select
+                    v-model:value="row.messagePreset"
+                    style="width: 100%"
+                    :options="dutyMessageOptions"
+                    :disabled="!crewChanged(row)"
+                    placeholder="Optional note"
+                  />
+                </a-col>
+              </a-row>
+              <div v-if="row.errors.vehicle" class="field-error" style="margin-top: 8px">
+                {{ row.errors.vehicle }}
+              </div>
+              <a-textarea
+                v-if="row.messagePreset === 'custom' && crewChanged(row)"
+                v-model:value="row.customMessage"
+                :rows="2"
+                style="margin-top: 8px"
+                placeholder="Write a custom message…"
+              />
+              <div class="pending-actions">
+                <a-button
+                  type="primary"
+                  :loading="row.saving"
+                  :disabled="hasPendingConflicts(row)"
+                  @click="savePendingDuty(row)"
+                >
+                  Save
+                </a-button>
+              </div>
+            </div>
+          </div>
+        </template>
+
+        <h3 class="duty-section-title">
+          {{ dutyBoardDate ? `Saved duties — ${dutyBoardDate}` : 'Recent duties' }}
+        </h3>
+        <a-table
+          :columns="dutyColumns"
+          :data-source="savedDutiesForBoard"
+          row-key="_id"
+          :pagination="{ pageSize: 10 }"
+        >
           <template #bodyCell="{ column, record }">
             <template v-if="column.key === 'dates'">{{ formatDutyDates(record) }}</template>
             <template v-else-if="column.key === 'vehicle'">{{ record.vehicleId?.number || '-' }}</template>
@@ -149,12 +247,15 @@
                 {{ formatReliefNote(rel) }}
               </div>
             </template>
+            <template v-else-if="column.key === 'notes'">
+              <span class="muted">{{ record.notes || '—' }}</span>
+            </template>
             <template v-else-if="column.key === 'actions'">
               <a-space v-if="auth.can('transport.manage')">
                 <a-button size="small" @click="openRelief(record)">Relief</a-button>
-                <a-button size="small" @click="openDutyEdit(record)">Edit</a-button>
-                <a-popconfirm title="Delete this duty record?" @confirm="removeDuty(record._id)">
-                  <a-button size="small" danger>Delete</a-button>
+                <a-button size="small" @click="openDutyEdit(record)">Update</a-button>
+                <a-popconfirm title="Remove this duty?" @confirm="removeDuty(record._id)">
+                  <a-button size="small" danger>Remove</a-button>
                 </a-popconfirm>
               </a-space>
               <span v-else class="muted">—</span>
@@ -298,54 +399,73 @@
     </a-modal>
 
     <a-modal
+      v-model:open="dutyDateModalOpen"
+      title="Add duty — select date"
+      ok-text="Continue"
+      :ok-button-props="{ disabled: !dutyDateDraft }"
+      @ok="confirmDutyDate"
+    >
+      <p class="muted">Choose the duty date. Next you’ll assign driver/conductor for each bus/van.</p>
+      <a-date-picker
+        v-model:value="dutyDateDraft"
+        value-format="YYYY-MM-DD"
+        style="width: 100%"
+        placeholder="Select date"
+      />
+    </a-modal>
+
+    <a-modal
       v-model:open="dutyModalOpen"
-      :title="editingDuty ? 'Edit duty' : 'Add duty'"
+      title="Update duty"
       :confirm-loading="dutySaving"
       :width="560"
       @ok="saveDuty"
     >
       <a-form layout="vertical">
-        <a-form-item label="From date" required>
+        <a-form-item label="Date" required>
           <a-date-picker v-model:value="dutyForm.dateFrom" value-format="YYYY-MM-DD" style="width: 100%" />
         </a-form-item>
-        <a-form-item label="To date">
-          <a-date-picker
-            v-model:value="dutyForm.dateTo"
-            value-format="YYYY-MM-DD"
-            placeholder="Leave empty if still current"
-            style="width: 100%"
-          />
-        </a-form-item>
         <a-form-item label="Vehicle" required>
-          <a-select v-model:value="dutyForm.vehicleId" :options="vehicleOptions" placeholder="Bus / van" />
+          <a-select v-model:value="dutyForm.vehicleId" :options="vehicleOptions" placeholder="Bus / van" disabled />
         </a-form-item>
         <a-form-item label="Route" required>
-          <a-auto-complete
-            v-model:value="dutyForm.route"
-            :options="timingRouteOptions"
-            placeholder="Route 1"
-          />
+          <a-input v-model:value="dutyForm.route" />
         </a-form-item>
         <a-form-item label="Time">
           <a-time-picker
             v-model:value="dutyForm.time"
             format="HH:mm"
             value-format="HH:mm"
-            placeholder="Trip time"
             style="width: 100%"
+            @change="validateEditDutyForm"
           />
         </a-form-item>
-        <a-form-item label="Driver">
-          <a-select v-model:value="dutyForm.driverId" :options="driverOptions" allow-clear placeholder="Driver" />
+        <a-form-item label="Driver" :validate-status="editDutyErrors.driver ? 'error' : ''" :help="editDutyErrors.driver">
+          <a-select
+            v-model:value="dutyForm.driverId"
+            :options="driverOptions"
+            allow-clear
+            placeholder="Driver"
+            @change="validateEditDutyForm"
+          />
         </a-form-item>
-        <a-form-item label="Conductor">
+        <a-form-item
+          label="Conductor"
+          :validate-status="editDutyErrors.conductor ? 'error' : ''"
+          :help="editDutyErrors.conductor"
+        >
           <a-select
             v-model:value="dutyForm.conductorId"
             :options="conductorOptions"
             allow-clear
             placeholder="Conductor"
+            @change="validateEditDutyForm"
           />
         </a-form-item>
+        <a-form-item label="Message">
+          <a-textarea v-model:value="dutyForm.notes" :rows="2" placeholder="Optional note" />
+        </a-form-item>
+        <div v-if="editDutyErrors.vehicle" class="field-error">{{ editDutyErrors.vehicle }}</div>
       </a-form>
     </a-modal>
 
@@ -521,9 +641,38 @@ const crewForm = reactive({
   vehicleId: undefined as string | undefined,
 });
 
+type PendingDutyErrors = {
+  driver?: string;
+  conductor?: string;
+  vehicle?: string;
+};
+
+type PendingDutyRow = {
+  key: string;
+  vehicleId: string;
+  vehicleNumber: string;
+  time: string;
+  route: string;
+  routeId?: string;
+  driverId?: string;
+  conductorId?: string;
+  defaultDriverId?: string;
+  defaultConductorId?: string;
+  messagePreset: string;
+  customMessage: string;
+  saving: boolean;
+  errors: PendingDutyErrors;
+};
+
+const dutyDateModalOpen = ref(false);
+const dutyDateDraft = ref<string | undefined>(undefined);
+const dutyBoardDate = ref<string | undefined>(undefined);
+const pendingDutyRows = ref<PendingDutyRow[]>([]);
+
 const dutyModalOpen = ref(false);
 const dutySaving = ref(false);
 const editingDuty = ref<Record<string, any> | null>(null);
+const editDutyErrors = reactive<PendingDutyErrors>({});
 const dutyForm = reactive({
   dateFrom: undefined as string | undefined,
   dateTo: undefined as string | undefined,
@@ -532,7 +681,17 @@ const dutyForm = reactive({
   time: undefined as string | undefined,
   driverId: undefined as string | undefined,
   conductorId: undefined as string | undefined,
+  notes: '',
 });
+
+const dutyMessageOptions = [
+  { label: 'No message', value: '' },
+  { label: 'Driver changed for today', value: 'Driver changed for today' },
+  { label: 'Conductor changed for today', value: 'Conductor changed for today' },
+  { label: 'Both driver and conductor changed', value: 'Both driver and conductor changed' },
+  { label: 'Temporary cover / leave replacement', value: 'Temporary cover / leave replacement' },
+  { label: 'Custom message…', value: 'custom' },
+];
 
 const historyOpen = ref(false);
 const historyLoading = ref(false);
@@ -608,12 +767,23 @@ const crewColumns = [
   { title: 'Vehicle', key: 'vehicle' },
   { title: 'Actions', key: 'actions' },
 ];
+const savedDutiesForBoard = computed(() => {
+  if (!dutyBoardDate.value) return duties.value;
+  const d = dutyBoardDate.value;
+  return duties.value.filter((row) => {
+    const from = row.dateFrom || '';
+    const to = row.dateTo || from;
+    return from <= d && d <= to;
+  });
+});
+
 const dutyColumns = [
   { title: 'Dates', key: 'dates' },
   { title: 'Vehicle', key: 'vehicle' },
   { title: 'Route', key: 'route' },
   { title: 'Driver', key: 'driver' },
   { title: 'Conductor', key: 'conductor' },
+  { title: 'Message', key: 'notes' },
   { title: 'Actions', key: 'actions' },
 ];
 
@@ -971,6 +1141,223 @@ async function removeCrew(id: string) {
   await load({ silent: true });
 }
 
+function crewIdOf(value: unknown): string | undefined {
+  if (!value) return undefined;
+  if (typeof value === 'string') return value;
+  if (typeof value === 'object' && value && '_id' in value) return String((value as { _id: string })._id);
+  return undefined;
+}
+
+function dutyExistsForSlot(date: string, vehicleId: string, time: string) {
+  return duties.value.some((d) => {
+    const vid = String(d.vehicleId?._id || d.vehicleId || '');
+    const from = d.dateFrom || '';
+    const to = d.dateTo || from;
+    if (vid !== vehicleId) return false;
+    if (!(from <= date && date <= to)) return false;
+    return String(d.time || '') === String(time || '');
+  });
+}
+
+function buildPendingDutyRows(date: string) {
+  const rows: PendingDutyRow[] = [];
+  for (const v of vehicles.value) {
+    const vehicleId = String(v._id);
+    const defaultDriverId = crewIdOf(v.driverId);
+    const defaultConductorId = crewIdOf(v.conductorId);
+    const timings = Array.isArray(v.timings) && v.timings.length
+      ? sortedTimings(v.timings)
+      : [{ time: '', route: v.routeNumber ? `Route ${v.routeNumber}` : 'Unassigned', routeId: undefined }];
+
+    for (const slot of timings) {
+      const time = String(slot.time || '');
+      const route = String(slot.route || slot.routeId?.name || 'Unassigned');
+      if (dutyExistsForSlot(date, vehicleId, time)) continue;
+      rows.push({
+        key: `${vehicleId}|${time}|${route}`,
+        vehicleId,
+        vehicleNumber: v.number,
+        time,
+        route,
+        routeId: slot.routeId?._id || slot.routeId || resolveRouteId(route) || undefined,
+        driverId: defaultDriverId,
+        conductorId: defaultConductorId,
+        defaultDriverId,
+        defaultConductorId,
+        messagePreset: '',
+        customMessage: '',
+        saving: false,
+        errors: {},
+      });
+    }
+  }
+  pendingDutyRows.value = rows;
+  revalidateAllPendingRows();
+}
+
+function dutyCoversDate(d: Record<string, any>, date: string) {
+  const from = d.dateFrom || '';
+  const to = d.dateTo || from;
+  return from <= date && date <= to;
+}
+
+function sameTimeSlot(a: string, b: string) {
+  return String(a || '') === String(b || '');
+}
+
+function crewLabel(id?: string) {
+  if (!id) return '';
+  return crewNameById(id) || 'Selected person';
+}
+
+/** Conflicts for one pending row against saved duties + other pending rows. */
+function computePendingConflicts(row: PendingDutyRow): PendingDutyErrors {
+  const errors: PendingDutyErrors = {};
+  if (!dutyBoardDate.value) return errors;
+  const date = dutyBoardDate.value;
+  const time = row.time || '';
+  const slot = time || 'this time';
+
+  if (row.driverId && row.conductorId && row.driverId === row.conductorId) {
+    errors.driver = 'Driver and conductor must be different people.';
+    errors.conductor = 'Driver and conductor must be different people.';
+  }
+
+  for (const d of duties.value) {
+    if (!dutyCoversDate(d, date)) continue;
+    if (!sameTimeSlot(d.time || '', time)) continue;
+    const vid = String(d.vehicleId?._id || d.vehicleId || '');
+    const bus = d.vehicleId?.number || 'another bus';
+    if (vid === row.vehicleId) {
+      errors.vehicle = `This vehicle is already on duty at ${slot} (route: ${d.route}).`;
+    }
+    const did = crewIdOf(d.driverId);
+    if (row.driverId && did && did === row.driverId) {
+      errors.driver = `${crewLabel(row.driverId)} is already assigned to ${bus} at ${slot}.`;
+    }
+    const cid = crewIdOf(d.conductorId);
+    if (row.conductorId && cid && cid === row.conductorId) {
+      errors.conductor = `${crewLabel(row.conductorId)} is already assigned to ${bus} at ${slot}.`;
+    }
+  }
+
+  for (const other of pendingDutyRows.value) {
+    if (other.key === row.key) continue;
+    if (!sameTimeSlot(other.time || '', time)) continue;
+    if (other.vehicleId === row.vehicleId) {
+      errors.vehicle = `This vehicle already appears in another pending trip at ${slot}.`;
+    }
+    if (row.driverId && other.driverId && other.driverId === row.driverId) {
+      errors.driver = `${crewLabel(row.driverId)} is already selected for ${other.vehicleNumber} at ${slot}.`;
+    }
+    if (row.conductorId && other.conductorId && other.conductorId === row.conductorId) {
+      errors.conductor = `${crewLabel(row.conductorId)} is already selected for ${other.vehicleNumber} at ${slot}.`;
+    }
+  }
+
+  return errors;
+}
+
+function revalidateAllPendingRows() {
+  for (const row of pendingDutyRows.value) {
+    row.errors = computePendingConflicts(row);
+  }
+}
+
+function hasPendingConflicts(row: PendingDutyRow) {
+  return Boolean(row.errors.driver || row.errors.conductor || row.errors.vehicle);
+}
+
+function openDutyDatePicker() {
+  dutyDateDraft.value = dutyBoardDate.value || dayjs().format('YYYY-MM-DD');
+  dutyDateModalOpen.value = true;
+}
+
+function confirmDutyDate() {
+  if (!dutyDateDraft.value) {
+    message.warning('Select a date');
+    return Promise.reject();
+  }
+  dutyBoardDate.value = dutyDateDraft.value;
+  dutyDateModalOpen.value = false;
+  buildPendingDutyRows(dutyBoardDate.value);
+}
+
+function clearDutyBoard() {
+  dutyBoardDate.value = undefined;
+  pendingDutyRows.value = [];
+}
+
+function crewChanged(row: PendingDutyRow) {
+  return (
+    String(row.driverId || '') !== String(row.defaultDriverId || '') ||
+    String(row.conductorId || '') !== String(row.defaultConductorId || '')
+  );
+}
+
+function onPendingCrewChange(row: PendingDutyRow) {
+  if (!crewChanged(row)) {
+    row.messagePreset = '';
+    row.customMessage = '';
+  } else {
+    const driverChanged = String(row.driverId || '') !== String(row.defaultDriverId || '');
+    const conductorChanged = String(row.conductorId || '') !== String(row.defaultConductorId || '');
+    if (driverChanged && conductorChanged) {
+      row.messagePreset = 'Both driver and conductor changed';
+    } else if (driverChanged) {
+      row.messagePreset = 'Driver changed for today';
+    } else if (conductorChanged) {
+      row.messagePreset = 'Conductor changed for today';
+    }
+  }
+  revalidateAllPendingRows();
+}
+
+function resolveDutyNotes(row: PendingDutyRow) {
+  if (!crewChanged(row)) return undefined;
+  if (row.messagePreset === 'custom') return row.customMessage.trim() || undefined;
+  return row.messagePreset || undefined;
+}
+
+async function savePendingDuty(row: PendingDutyRow) {
+  if (!dutyBoardDate.value) return;
+  revalidateAllPendingRows();
+  if (hasPendingConflicts(row)) {
+    message.error(row.errors.driver || row.errors.conductor || row.errors.vehicle || 'Resolve conflicts before saving');
+    return;
+  }
+  if (!row.route.trim()) {
+    message.warning('Route is required for this vehicle trip');
+    return;
+  }
+  if (row.messagePreset === 'custom' && crewChanged(row) && !row.customMessage.trim()) {
+    message.warning('Enter a custom message');
+    return;
+  }
+  row.saving = true;
+  try {
+    await api.post('/transport/duties', {
+      dateFrom: dutyBoardDate.value,
+      dateTo: dutyBoardDate.value,
+      vehicleId: row.vehicleId,
+      route: row.route.trim(),
+      routeId: row.routeId || resolveRouteId(row.route) || null,
+      time: row.time || undefined,
+      driverId: row.driverId || null,
+      conductorId: row.conductorId || null,
+      notes: resolveDutyNotes(row),
+    });
+    message.success(`${row.vehicleNumber} saved`);
+    await load({ silent: true });
+    buildPendingDutyRows(dutyBoardDate.value);
+  } catch (err: unknown) {
+    const ax = err as { response?: { data?: { error?: { message?: string } } } };
+    message.error(ax.response?.data?.error?.message || 'Failed to save duty');
+  } finally {
+    row.saving = false;
+  }
+}
+
 function resetDutyForm() {
   Object.assign(dutyForm, {
     dateFrom: dayjs().format('YYYY-MM-DD'),
@@ -980,13 +1367,41 @@ function resetDutyForm() {
     time: undefined,
     driverId: undefined,
     conductorId: undefined,
+    notes: '',
   });
 }
 
-function openDutyCreate() {
-  editingDuty.value = null;
-  resetDutyForm();
-  dutyModalOpen.value = true;
+function validateEditDutyForm() {
+  Object.assign(editDutyErrors, { driver: undefined, conductor: undefined, vehicle: undefined });
+  if (!dutyForm.dateFrom || !dutyForm.vehicleId) return;
+  const date = dutyForm.dateFrom;
+  const time = dutyForm.time || '';
+  const slot = time || 'this time';
+  const excludeId = editingDuty.value?._id ? String(editingDuty.value._id) : '';
+
+  if (dutyForm.driverId && dutyForm.conductorId && dutyForm.driverId === dutyForm.conductorId) {
+    editDutyErrors.driver = 'Driver and conductor must be different people.';
+    editDutyErrors.conductor = 'Driver and conductor must be different people.';
+  }
+
+  for (const d of duties.value) {
+    if (excludeId && String(d._id) === excludeId) continue;
+    if (!dutyCoversDate(d, date)) continue;
+    if (!sameTimeSlot(d.time || '', time)) continue;
+    const vid = String(d.vehicleId?._id || d.vehicleId || '');
+    const bus = d.vehicleId?.number || 'another bus';
+    if (vid === dutyForm.vehicleId) {
+      editDutyErrors.vehicle = `This vehicle is already on duty at ${slot} (route: ${d.route}).`;
+    }
+    const did = crewIdOf(d.driverId);
+    if (dutyForm.driverId && did && did === dutyForm.driverId) {
+      editDutyErrors.driver = `${crewLabel(dutyForm.driverId)} is already assigned to ${bus} at ${slot}.`;
+    }
+    const cid = crewIdOf(d.conductorId);
+    if (dutyForm.conductorId && cid && cid === dutyForm.conductorId) {
+      editDutyErrors.conductor = `${crewLabel(dutyForm.conductorId)} is already assigned to ${bus} at ${slot}.`;
+    }
+  }
 }
 
 function openDutyEdit(record: Record<string, any>) {
@@ -999,7 +1414,9 @@ function openDutyEdit(record: Record<string, any>) {
     time: record.time || undefined,
     driverId: record.driverId?._id || record.driverId || undefined,
     conductorId: record.conductorId?._id || record.conductorId || undefined,
+    notes: record.notes || '',
   });
+  validateEditDutyForm();
   dutyModalOpen.value = true;
 }
 
@@ -1008,28 +1425,38 @@ async function saveDuty() {
     message.warning('Date, vehicle, and route are required');
     return Promise.reject();
   }
+  if (!editingDuty.value) {
+    message.warning('Use Add duty to create new entries');
+    return Promise.reject();
+  }
+  validateEditDutyForm();
+  if (editDutyErrors.driver || editDutyErrors.conductor || editDutyErrors.vehicle) {
+    message.error(
+      editDutyErrors.driver || editDutyErrors.conductor || editDutyErrors.vehicle || 'Resolve conflicts'
+    );
+    return Promise.reject();
+  }
   dutySaving.value = true;
   try {
     const payload = {
       dateFrom: dutyForm.dateFrom,
-      dateTo: dutyForm.dateTo || '',
+      dateTo: dutyForm.dateTo || dutyForm.dateFrom,
       vehicleId: dutyForm.vehicleId,
       route: dutyForm.route.trim(),
       routeId: resolveRouteId(dutyForm.route) || null,
       time: dutyForm.time || undefined,
       driverId: dutyForm.driverId || null,
       conductorId: dutyForm.conductorId || null,
+      notes: dutyForm.notes || '',
     };
-    if (editingDuty.value) {
-      await api.patch(`/transport/duties/${editingDuty.value._id}`, payload);
-      message.success('Duty updated');
-    } else {
-      await api.post('/transport/duties', payload);
-      message.success('Duty added');
-    }
+    await api.patch(`/transport/duties/${editingDuty.value._id}`, payload);
+    message.success('Duty updated');
     dutyModalOpen.value = false;
     await load({ silent: true });
-  } catch (err) {
+    if (dutyBoardDate.value) buildPendingDutyRows(dutyBoardDate.value);
+  } catch (err: unknown) {
+    const ax = err as { response?: { data?: { error?: { message?: string } } } };
+    message.error(ax.response?.data?.error?.message || 'Failed to update duty');
     return Promise.reject(err);
   } finally {
     dutySaving.value = false;
@@ -1038,8 +1465,9 @@ async function saveDuty() {
 
 async function removeDuty(id: string) {
   await api.delete(`/transport/duties/${id}`);
-  message.success('Duty deleted');
+  message.success('Duty removed');
   await load({ silent: true });
+  if (dutyBoardDate.value) buildPendingDutyRows(dutyBoardDate.value);
 }
 
 function onReliefRoleChange() {
@@ -1208,5 +1636,58 @@ onMounted(load);
 .boarding-title {
   margin: 0 0 4px;
   font-size: 15px;
+}
+.duty-date-banner {
+  margin: 6px 0 0;
+  font-size: 13px;
+}
+.duty-section-title {
+  margin: 16px 0 10px;
+  font-size: 15px;
+  font-weight: 650;
+}
+.pending-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+.pending-card {
+  border: 1px solid #f0f0f0;
+  border-radius: 12px;
+  padding: 14px;
+  background: #fafafa;
+}
+.pending-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+  flex-wrap: wrap;
+}
+.plate {
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+.slot {
+  font-size: 13px;
+}
+.field-label {
+  font-size: 12px;
+  color: #8c8c8c;
+  margin-bottom: 4px;
+}
+.pending-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 12px;
+}
+.field-error {
+  margin-top: 4px;
+  font-size: 12px;
+  color: #cf1322;
+  line-height: 1.35;
 }
 </style>

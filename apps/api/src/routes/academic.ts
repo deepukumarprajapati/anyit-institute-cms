@@ -87,7 +87,7 @@ classesRouter.use(authenticate);
 
 classesRouter.get(
   '/',
-  requirePermission('classes.manage', 'students.view', 'attendance.view'),
+  requirePermission('classes.manage', 'students.view', 'attendance.view', 'timetable.view', 'timetable.manage'),
   asyncHandler(async (req, res) => {
     const items = await SchoolClass.find(instituteFilter(req)).sort('order name');
     return ok(res, items);
@@ -158,7 +158,7 @@ sectionsRouter.use(authenticate);
 
 sectionsRouter.get(
   '/',
-  requirePermission('classes.manage', 'students.view', 'attendance.view'),
+  requirePermission('classes.manage', 'students.view', 'attendance.view', 'timetable.view', 'timetable.manage'),
   asyncHandler(async (req, res) => {
     const classId = typeof req.query.classId === 'string' ? req.query.classId : undefined;
     const items = await Section.find({
@@ -166,6 +166,7 @@ sectionsRouter.get(
       ...(classId ? { classId } : {}),
     })
       .populate('classroomId', 'name code floorId capacity')
+      .populate('classId', 'name code')
       .sort('name');
     return ok(res, items);
   })
@@ -408,7 +409,7 @@ subjectsRouter.use(authenticate);
 
 subjectsRouter.get(
   '/',
-  requirePermission('subjects.manage', 'classes.manage'),
+  requirePermission('subjects.manage', 'classes.manage', 'timetable.manage', 'timetable.view'),
   asyncHandler(async (req, res) => {
     const items = await Subject.find(instituteFilter(req)).sort('name');
     return ok(res, items);

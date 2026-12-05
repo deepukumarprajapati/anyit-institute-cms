@@ -1,6 +1,6 @@
 // @ts-nocheck
 /**
- * Generates dense mock operational history for the last ~2 years through today.
+ * Generates dense mock operational history for the last ~3 years through today.
  */
 export function isoDate(d: Date) {
   return d.toISOString().slice(0, 10);
@@ -118,12 +118,20 @@ export async function seedTwoYearHistory(ctx: {
 
   const today = new Date();
   const to = new Date(Date.UTC(today.getFullYear(), today.getMonth(), today.getDate()));
-  const from = new Date(Date.UTC(to.getUTCFullYear() - 2, to.getUTCMonth(), to.getUTCDate()));
+  // Cover three full academic years (Apr → Mar) plus the current year-to-date.
+  const from = new Date(Date.UTC(to.getUTCFullYear() - 3, 3, 1));
 
   console.log(`[seed] history window ${isoDate(from)} → ${isoDate(to)}`);
 
-  // --- Holidays (both calendar years in range) ---
+  // --- Holidays across calendar years in range ---
   const holidayDefs = [
+    { name: 'Independence Day', date: '2023-08-15', type: 'holiday' },
+    { name: 'Gandhi Jayanti', date: '2023-10-02', type: 'holiday' },
+    { name: 'Diwali', date: '2023-11-12', type: 'holiday' },
+    { name: 'Diwali Break', date: '2023-11-13', type: 'event_off' },
+    { name: 'Christmas', date: '2023-12-25', type: 'holiday' },
+    { name: 'Republic Day', date: '2024-01-26', type: 'holiday' },
+    { name: 'Holi', date: '2024-03-25', type: 'holiday' },
     { name: 'Independence Day', date: '2024-08-15', type: 'holiday' },
     { name: 'Gandhi Jayanti', date: '2024-10-02', type: 'holiday' },
     { name: 'Diwali', date: '2024-10-31', type: 'holiday' },
@@ -154,8 +162,44 @@ export async function seedTwoYearHistory(ctx: {
   }
   console.log('[seed] holidays upserted:', holidayDefs.length);
 
-  // --- Events across 2 years + a couple upcoming ---
+  // --- Events across 3 years + a couple upcoming ---
   const eventDefs = [
+    {
+      title: 'Sports Day 2023',
+      description: 'Inter-house athletics and games.',
+      location: 'Main Campus Ground',
+      startAt: new Date('2023-12-08T09:00:00+05:30'),
+      endAt: new Date('2023-12-08T15:00:00+05:30'),
+      audience: 'all',
+      campusCode: 'MAIN',
+    },
+    {
+      title: 'Annual Day 2023',
+      description: 'Cultural night and prize distribution.',
+      location: 'Main Campus Auditorium',
+      startAt: new Date('2024-01-20T10:00:00+05:30'),
+      endAt: new Date('2024-01-20T16:00:00+05:30'),
+      audience: 'all',
+      campusCode: 'MAIN',
+    },
+    {
+      title: 'Science Fair 2024',
+      description: 'Student project exhibition.',
+      location: 'East Campus Lab Block',
+      startAt: new Date('2024-02-16T09:30:00+05:30'),
+      endAt: new Date('2024-02-16T15:00:00+05:30'),
+      audience: 'students',
+      campusCode: 'EAST',
+    },
+    {
+      title: 'Parent-Teacher Meeting — Term 2 (2023-24)',
+      description: 'Discuss academic progress.',
+      location: 'Main Campus Classrooms',
+      startAt: new Date('2024-03-02T09:00:00+05:30'),
+      endAt: new Date('2024-03-02T13:00:00+05:30'),
+      audience: 'parents',
+      campusCode: 'MAIN',
+    },
     {
       title: 'Sports Day 2024',
       description: 'Track and field events for all classes.',
@@ -287,7 +331,7 @@ export async function seedTwoYearHistory(ctx: {
   }
   console.log('[seed] events upserted:', eventDefs.length);
 
-  // --- Monthly fees for every student (2 years) ---
+  // --- Monthly fees for every student (3 years) ---
   const months = eachMonthKeys(from, to);
   const transportSet = new Set(transportAdmissionNos);
   let invoiceCount = 0;
@@ -413,7 +457,7 @@ export async function seedTwoYearHistory(ctx: {
   }
   console.log(`[seed] monthly fees upserted: invoices=${invoiceCount}, payments=${paymentCount}`);
 
-  // --- Payroll every month for 2 years ---
+  // --- Payroll every month for 3 years ---
   let payrollCount = 0;
   for (const [code, sal] of Object.entries(salaryDefs)) {
     const staff = staffByCode[code];
@@ -518,11 +562,15 @@ export async function seedTwoYearHistory(ctx: {
     for (const sess of sessions) {
       // Medical once per session
       const medDate =
-        sess.name === '2024-25'
-          ? new Date('2024-09-10T00:00:00.000Z')
-          : sess.name === '2025-26'
-            ? new Date('2025-07-15T00:00:00.000Z')
-            : new Date('2026-05-20T00:00:00.000Z');
+        sess.name === '2023-24'
+          ? new Date('2023-09-12T00:00:00.000Z')
+          : sess.name === '2024-25'
+            ? new Date('2024-09-10T00:00:00.000Z')
+            : sess.name === '2025-26'
+              ? new Date('2025-07-15T00:00:00.000Z')
+              : new Date('2026-05-20T00:00:00.000Z');
+      const growthBoost =
+        sess.name === '2023-24' ? 0 : sess.name === '2024-25' ? 3 : sess.name === '2025-26' ? 6 : 9;
       if (isoDate(medDate) <= isoDate(to) && isoDate(medDate) >= isoDate(from)) {
         await MedicalRecord.findOneAndUpdate(
           {
@@ -534,8 +582,8 @@ export async function seedTwoYearHistory(ctx: {
           {
             $set: {
               bloodGroup: bloodGroups[sIdx % bloodGroups.length],
-              heightCm: 110 + sIdx * 3 + (sess.name === '2024-25' ? 0 : 4),
-              weightKg: 20 + sIdx + (sess.name === '2024-25' ? 0 : 2),
+              heightCm: 108 + sIdx * 3 + growthBoost,
+              weightKg: 19 + sIdx + Math.floor(growthBoost / 2),
               allergies: sIdx % 3 === 0 ? ['Peanuts'] : sIdx % 5 === 0 ? ['Dust'] : [],
               conditions: sIdx % 4 === 0 ? ['Mild asthma'] : [],
               medications: sIdx % 4 === 0 ? ['Inhaler as needed'] : [],

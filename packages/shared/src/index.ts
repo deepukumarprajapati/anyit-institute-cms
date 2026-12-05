@@ -29,6 +29,10 @@ export const PERMISSIONS = [
   'transport.manage',
   'events.view',
   'events.manage',
+  'communication.view',
+  'ai.view',
+  'timetable.view',
+  'timetable.manage',
   'audit.view',
   'uploads.manage',
 ] as const;
@@ -79,6 +83,10 @@ export const ROLE_PERMISSION_MAP: Record<DefaultRoleKey, Permission[] | '*'> = {
     'transport.manage',
     'events.view',
     'events.manage',
+    'communication.view',
+    'ai.view',
+    'timetable.view',
+    'timetable.manage',
     'audit.view',
     'uploads.manage',
   ],
@@ -103,6 +111,10 @@ export const ROLE_PERMISSION_MAP: Record<DefaultRoleKey, Permission[] | '*'> = {
     'transport.view',
     'events.view',
     'events.manage',
+    'communication.view',
+    'ai.view',
+    'timetable.view',
+    'timetable.manage',
     'audit.view',
   ],
   teacher: [
@@ -111,6 +123,9 @@ export const ROLE_PERMISSION_MAP: Record<DefaultRoleKey, Permission[] | '*'> = {
     'attendance.view',
     'attendance.mark',
     'events.view',
+    'communication.view',
+    'ai.view',
+    'timetable.view',
   ],
   accountant: [
     'dashboard.view',
@@ -122,6 +137,9 @@ export const ROLE_PERMISSION_MAP: Record<DefaultRoleKey, Permission[] | '*'> = {
     'salary.view',
     'salary.manage',
     'salary.run',
+    'communication.view',
+    'ai.view',
+    'timetable.view',
   ],
   receptionist: [
     'dashboard.view',
@@ -132,6 +150,9 @@ export const ROLE_PERMISSION_MAP: Record<DefaultRoleKey, Permission[] | '*'> = {
     'attendance.view',
     'events.view',
     'transport.view',
+    'communication.view',
+    'ai.view',
+    'timetable.view',
   ],
 };
 

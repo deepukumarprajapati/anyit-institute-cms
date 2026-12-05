@@ -1,9 +1,21 @@
+import fs from 'fs';
 import path from 'path';
 import dotenv from 'dotenv';
 
-dotenv.config({ path: path.resolve(__dirname, '../../../.env') });
-dotenv.config({ path: path.resolve(__dirname, '../../.env') });
-dotenv.config();
+/** Monorepo root + package-local .env (tsx cwd is often apps/api). */
+const envCandidates = [
+  path.resolve(process.cwd(), '.env'),
+  path.resolve(process.cwd(), '../../.env'),
+  path.resolve(__dirname, '../../../../.env'),
+  path.resolve(__dirname, '../../../.env'),
+  path.resolve(__dirname, '../../.env'),
+];
+for (const candidate of envCandidates) {
+  if (fs.existsSync(candidate)) {
+    dotenv.config({ path: candidate, override: false });
+  }
+}
+dotenv.config({ override: false });
 
 function required(name: string, fallback?: string): string {
   const value = process.env[name] ?? fallback;
@@ -30,4 +42,7 @@ export const env = {
   bootstrapAdminEmail: process.env.BOOTSTRAP_ADMIN_EMAIL ?? 'admin@anyit.local',
   bootstrapAdminPassword: process.env.BOOTSTRAP_ADMIN_PASSWORD ?? 'Admin@12345',
   bootstrapInstituteName: process.env.BOOTSTRAP_INSTITUTE_NAME ?? 'AnyIT Institute',
+  /** Optional — AI features disabled until set */
+  groqApiKey: process.env.GROQ_API_KEY ?? '',
+  groqModel: process.env.GROQ_MODEL ?? 'openai/gpt-oss-20b',
 };

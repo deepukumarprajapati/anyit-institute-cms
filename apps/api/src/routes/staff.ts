@@ -13,7 +13,7 @@ staffRouter.use(authenticate);
 
 staffRouter.get(
   '/',
-  requirePermission('staff.view'),
+  requirePermission('staff.view', 'timetable.manage'),
   asyncHandler(async (req, res) => {
     const { page, limit, skip, q } = parsePagination(req);
     const filter = {

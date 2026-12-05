@@ -143,23 +143,28 @@ async function seed() {
       instituteId: institute._id,
       campusId: campus._id,
       email: env.bootstrapAdminEmail.toLowerCase(),
-      name: 'Super Admin',
+      name: 'Rohit Agarwal',
       passwordHash: await bcrypt.hash(env.bootstrapAdminPassword, 10),
       roleId: superRole._id,
       isActive: true,
     });
     console.log('[seed] admin user created:', env.bootstrapAdminEmail);
   } else {
+    await User.updateOne(
+      { _id: existingAdmin._id },
+      { $set: { name: 'Rohit Agarwal', deletedAt: null, isActive: true } }
+    );
     console.log('[seed] admin user already exists');
   }
 
-  const demoUsers: { email: string; name: string; roleKey: string; password: string }[] = [
-    { email: 'teacher@anyit.local', name: 'Demo Teacher', roleKey: 'teacher', password: 'Teacher@123' },
-    { email: 'accountant@anyit.local', name: 'Demo Accountant', roleKey: 'accountant', password: 'Account@123' },
-    { email: 'receptionist@anyit.local', name: 'Demo Receptionist', roleKey: 'receptionist', password: 'Recept@123' },
-    { email: 'principal@anyit.local', name: 'Demo Principal', roleKey: 'principal', password: 'Principal@123' },
+  const staffLoginUsers: { email: string; name: string; roleKey: string; password: string }[] = [
+    { email: 'priya.sharma@anyit.local', name: 'Priya Sharma', roleKey: 'principal', password: 'Principal@123' },
+    { email: 'rahul.verma@anyit.local', name: 'Rahul Verma', roleKey: 'teacher', password: 'Teacher@123' },
+    { email: 'vikram.singh@anyit.local', name: 'Vikram Singh', roleKey: 'accountant', password: 'Account@123' },
+    { email: 'neha.gupta@anyit.local', name: 'Neha Gupta', roleKey: 'receptionist', password: 'Recept@123' },
+    { email: 'ananya.iyer@anyit.local', name: 'Ananya Iyer', roleKey: 'teacher', password: 'Teacher@123' },
   ];
-  for (const du of demoUsers) {
+  for (const du of staffLoginUsers) {
     const role = await Role.findOne({ instituteId: institute._id, key: du.roleKey });
     if (!role) continue;
     await User.findOneAndUpdate(
@@ -181,7 +186,21 @@ async function seed() {
       { upsert: true }
     );
   }
-  console.log('[seed] demo role users upserted');
+  console.log('[seed] staff login users upserted');
+
+  let session2324 = await AcademicSession.findOne({ instituteId: institute._id, name: '2023-24' });
+  if (!session2324) {
+    session2324 = await AcademicSession.create({
+      instituteId: institute._id,
+      name: '2023-24',
+      startDate: new Date('2023-04-01'),
+      endDate: new Date('2024-03-31'),
+      isActive: false,
+    });
+    console.log('[seed] session 2023-24 created');
+  } else {
+    await AcademicSession.updateOne({ _id: session2324._id }, { $set: { isActive: false } });
+  }
 
   let session2425 = await AcademicSession.findOne({ instituteId: institute._id, name: '2024-25' });
   if (!session2425) {
@@ -518,6 +537,11 @@ async function seed() {
   const staffByCode: Record<string, NonNullable<Awaited<ReturnType<typeof Staff.findOne>>>> = {};
   for (const def of staffDefs) {
     const campusId = campuses[def.campusCode]._id;
+    const linkedUser = await User.findOne({
+      instituteId: institute._id,
+      email: def.email.toLowerCase(),
+      deletedAt: null,
+    });
     const doc = await Staff.findOneAndUpdate(
       { instituteId: institute._id, employeeCode: def.employeeCode },
       {
@@ -530,6 +554,7 @@ async function seed() {
           designation: def.designation,
           joiningDate: def.joiningDate,
           campusId,
+          userId: linkedUser?._id,
           status: 'active',
           deletedAt: null,
         },
@@ -684,6 +709,118 @@ async function seed() {
       campusCode: 'MAIN',
       guardian: { name: 'Nikhil Chopra', relation: 'Father', phone: '+91-9876500010', isPrimary: true },
     },
+    {
+      admissionNo: 'ADM25011',
+      firstName: 'Arjun',
+      lastName: 'Saxena',
+      gender: 'male',
+      dob: new Date('2018-06-28'),
+      phone: '+91-9876500011',
+      address: 'D-19, Sector 62, Noida',
+      classCode: 'C1',
+      section: 'A',
+      rollNo: '3',
+      campusCode: 'MAIN',
+      guardian: { name: 'Deepak Saxena', relation: 'Father', phone: '+91-9876500011', isPrimary: true },
+    },
+    {
+      admissionNo: 'ADM25012',
+      firstName: 'Aisha',
+      lastName: 'Khan',
+      gender: 'female',
+      dob: new Date('2018-02-14'),
+      phone: '+91-9876500012',
+      address: 'Flat 7B, Pearl Heights, Indirapuram',
+      classCode: 'C1',
+      section: 'B',
+      rollNo: '2',
+      campusCode: 'EAST',
+      guardian: { name: 'Farah Khan', relation: 'Mother', phone: '+91-9876500012', isPrimary: true },
+    },
+    {
+      admissionNo: 'ADM25013',
+      firstName: 'Advait',
+      lastName: 'Deshmukh',
+      gender: 'male',
+      dob: new Date('2017-09-11'),
+      phone: '+91-9876500013',
+      address: '12 Cedar Lane, Greater Noida',
+      classCode: 'C2',
+      section: 'A',
+      rollNo: '3',
+      campusCode: 'MAIN',
+      guardian: { name: 'Prakash Deshmukh', relation: 'Father', phone: '+91-9876500013', isPrimary: true },
+    },
+    {
+      admissionNo: 'ADM25014',
+      firstName: 'Pari',
+      lastName: 'Agarwal',
+      gender: 'female',
+      dob: new Date('2017-05-19'),
+      phone: '+91-9876500014',
+      address: 'House 41, Mayur Vihar Phase 1',
+      classCode: 'C2',
+      section: 'B',
+      rollNo: '2',
+      campusCode: 'EAST',
+      guardian: { name: 'Sunita Agarwal', relation: 'Mother', phone: '+91-9876500014', isPrimary: true },
+    },
+    {
+      admissionNo: 'ADM25015',
+      firstName: 'Dev',
+      lastName: 'Choudhary',
+      gender: 'male',
+      dob: new Date('2016-11-07'),
+      phone: '+91-9876500015',
+      address: 'B-3, Vaishali Sector 5',
+      classCode: 'C3',
+      section: 'A',
+      rollNo: '3',
+      campusCode: 'MAIN',
+      guardian: { name: 'Manoj Choudhary', relation: 'Father', phone: '+91-9876500015', isPrimary: true },
+    },
+    {
+      admissionNo: 'ADM25016',
+      firstName: 'Navya',
+      lastName: 'Menon',
+      gender: 'female',
+      dob: new Date('2016-04-25'),
+      phone: '+91-9876500016',
+      address: 'Apartment 1102, Supertech Ecociti',
+      classCode: 'C3',
+      section: 'B',
+      rollNo: '1',
+      campusCode: 'EAST',
+      guardian: { name: 'Lakshmi Menon', relation: 'Mother', phone: '+91-9876500016', isPrimary: true },
+    },
+    {
+      admissionNo: 'ADM25017',
+      firstName: 'Shaurya',
+      lastName: 'Tiwari',
+      gender: 'male',
+      dob: new Date('2015-08-16'),
+      phone: '+91-9876500017',
+      address: 'Plot 88, Sector 137, Noida',
+      classCode: 'C4',
+      section: 'A',
+      rollNo: '2',
+      campusCode: 'MAIN',
+      guardian: { name: 'Ashok Tiwari', relation: 'Father', phone: '+91-9876500017', isPrimary: true },
+    },
+    {
+      admissionNo: 'ADM25018',
+      firstName: 'Meher',
+      lastName: 'Gill',
+      gender: 'female',
+      dob: new Date('2015-01-29'),
+      phone: '+91-9876500018',
+      address: 'C-55, Raj Nagar Extension',
+      classCode: 'C4',
+      section: 'B',
+      rollNo: '2',
+      campusCode: 'EAST',
+      guardian: { name: 'Harpreet Gill', relation: 'Father', phone: '+91-9876500018', isPrimary: true },
+    },
   ];
 
   const studentsByAdmission: Record<string, NonNullable<Awaited<ReturnType<typeof Student.findOne>>>> = {};
@@ -742,8 +879,10 @@ async function seed() {
   for (const def of studentDefs) {
     const class2526 = classBefore[def.classCode] || def.classCode;
     const class2425 = classBefore[class2526] || class2526;
+    const class2324 = classBefore[class2425] || class2425;
 
     for (const [sess, classCode, status] of [
+      [session2324, class2324, 'completed'],
       [session2425, class2425, 'completed'],
       [session2526, class2526, 'completed'],
     ] as const) {
@@ -779,7 +918,7 @@ async function seed() {
   };
 
   const feeStructures: Record<string, NonNullable<Awaited<ReturnType<typeof FeeStructure.findOne>>>> = {};
-  for (const sess of [session2425, session2526, session]) {
+  for (const sess of [session2324, session2425, session2526, session]) {
     for (const [classCode, amounts] of Object.entries(structureAmountByClass)) {
       const name = `${classCode} Annual Fees ${sess.name}`;
       const doc = await FeeStructure.findOneAndUpdate(
@@ -809,7 +948,7 @@ async function seed() {
   }
   console.log('[seed] fee structures upserted:', Object.keys(feeStructures).length);
 
-  // Monthly fee invoices/payments are generated in seedTwoYearHistory (2y→today)
+  // Monthly fee invoices/payments are generated in seedTwoYearHistory (3y→today)
 
 
   // --- Salary structures & payroll ---
@@ -871,7 +1010,7 @@ async function seed() {
           basic: sal.basic,
           allowances: sal.allowances,
           deductions: sal.deductions,
-          effectiveFrom: new Date('2024-04-01'),
+          effectiveFrom: new Date('2023-04-01'),
           deletedAt: null,
         },
         $setOnInsert: { instituteId: institute._id, staffId: staff._id },
@@ -1252,6 +1391,24 @@ async function seed() {
       stopName: 'Shipra Mall',
       maxKm: 10,
     },
+    {
+      admissionNo: 'ADM25012',
+      routeName: 'Route B — Indirapuram Loop',
+      stopName: 'Shipra Mall',
+      maxKm: 5,
+    },
+    {
+      admissionNo: 'ADM25014',
+      routeName: 'Route B — Indirapuram Loop',
+      stopName: 'Ahinsa Khand',
+      maxKm: 10,
+    },
+    {
+      admissionNo: 'ADM25017',
+      routeName: 'Route A — Noida Express',
+      stopName: 'Golf Course Road',
+      maxKm: 10,
+    },
   ];
   for (const asg of transportAssignments) {
     const tier = tiersByMaxKm[asg.maxKm];
@@ -1276,6 +1433,7 @@ async function seed() {
   console.log('[seed] transport vehicles/routes/fee-tiers/assignments upserted');
 
   const historySessions = [
+    { id: session2324._id, name: '2023-24', start: '2023-04-01', end: '2024-03-31' },
     { id: session2425._id, name: '2024-25', start: '2024-04-01', end: '2025-03-31' },
     { id: session2526._id, name: '2025-26', start: '2025-04-01', end: '2026-03-31' },
     { id: session._id, name: '2026-27', start: '2026-04-01', end: '2027-03-31', isActive: true },
@@ -1306,7 +1464,7 @@ async function seed() {
     Payroll,
     transportAdmissionNos: transportAssignments.map((t) => t.admissionNo),
   });
-  console.log('[seed] two-year history ready:', historyRange.from, '→', historyRange.to);
+  console.log('[seed] three-year history ready:', historyRange.from, '→', historyRange.to);
 
   const routeA = routesByName['Route A — Noida Express'];
   const routeB = routesByName['Route B — Indirapuram Loop'];

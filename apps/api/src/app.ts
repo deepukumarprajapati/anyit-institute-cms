@@ -26,6 +26,10 @@ import { transportRouter } from './routes/transport';
 import { eventsRouter } from './routes/events';
 import { auditRouter, uploadsRouter } from './routes/misc';
 import { dashboardRouter } from './routes/dashboard';
+import { chatRouter } from './routes/chat';
+import { aiRouter } from './routes/ai';
+import { periodsRouter } from './routes/periods';
+import { timetableRouter } from './routes/timetable';
 import { ok } from './utils/response';
 
 function resolveCorsOrigin(raw: string): boolean | string | string[] | ((origin: string | undefined, cb: (err: Error | null, allow?: boolean | string) => void) => void) {
@@ -84,6 +88,10 @@ export function createApp() {
   v1.use('/transport', transportRouter);
   v1.use('/events', eventsRouter);
   v1.use('/dashboard', dashboardRouter);
+  v1.use('/chat', chatRouter);
+  v1.use('/ai', aiRouter);
+  v1.use('/periods', periodsRouter);
+  v1.use('/timetable', timetableRouter);
   v1.use('/audit', auditRouter);
   v1.use('/uploads', uploadsRouter);
 

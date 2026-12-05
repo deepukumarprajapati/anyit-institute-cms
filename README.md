@@ -64,11 +64,12 @@ npm run dev
 
 | Role | Email | Password |
 |------|-------|----------|
-| Super Admin | `admin@anyit.local` | `Admin@12345` |
-| Principal | `principal@anyit.local` | `Principal@123` |
-| Teacher | `teacher@anyit.local` | `Teacher@123` |
-| Accountant | `accountant@anyit.local` | `Account@123` |
-| Receptionist | `receptionist@anyit.local` | `Recept@123` |
+| Super Admin (Rohit Agarwal) | `admin@anyit.local` | `Admin@12345` |
+| Principal (Priya Sharma) | `priya.sharma@anyit.local` | `Principal@123` |
+| Teacher (Rahul Verma) | `rahul.verma@anyit.local` | `Teacher@123` |
+| Teacher (Ananya Iyer) | `ananya.iyer@anyit.local` | `Teacher@123` |
+| Accountant (Vikram Singh) | `vikram.singh@anyit.local` | `Account@123` |
+| Receptionist (Neha Gupta) | `neha.gupta@anyit.local` | `Recept@123` |
 
 ## Dashboard graphs
 
